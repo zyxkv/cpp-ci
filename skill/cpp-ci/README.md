@@ -10,7 +10,7 @@
 | `bin/cppci` | CLI：doctor / init / run / status / proof / self-check |
 | `install.sh` | 安装到 `~/.dsh/skills/cpp-ci`，并把模板/参考文档一起放入 |
 
-模板与文档不在本目录重复维护：安装时从 `../../standard` 与 `../../docs` 同步。
+模板与文档不在本目录重复维护：安装时从 `../../ci` 同步；插件 bundle 由 `build-bundle.sh` 从其生成。
 
 ## 安装 / 更新
 

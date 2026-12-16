@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""standard/scripts/aggregate.py — 收集 reports/*.json，输出 summary.md / result.json 并给门禁退出码。"""
+"""ci/scripts/aggregate.py — 收集 reports/*.json，输出 summary.md / result.json 并给门禁退出码。"""
 import json, os, sys, glob
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

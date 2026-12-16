@@ -30,7 +30,7 @@ $EDITOR ci.conf          # 例如 SRC_DIR="src"、BUILD_SYSTEM="cmake"、TEST_CM
 | all | `./scripts/run_ci.sh all` | full + coverage + compilers + cross（+ proof） | nightly / 发布 |
 | 单 lane | `./scripts/run_ci.sh <lane>` | 任意 | 排障/局部验证 |
 
-> 实测（本机 m2u，sample 工程）：**fast 1.0 s / full 1.6 s / all 16.6 s**（compilers 12 s + cross 2 s + proof 1 s）。
+> 实测（Apple M2 Ultra / 24 核 / 192 GB，sample 工程）：**fast 1.0 s / full 1.6 s / all 16.6 s**（compilers 12 s + cross 2 s + proof 1 s）。
 > 环境变量可覆盖 `ci.conf` 任意项：`PROOF_ENABLED=1 ./scripts/run_ci.sh all`、`MATRIX_ADVISORY=0 make all`、`DEFAULT_CC=gcc ./scripts/run_ci.sh fast`。
 
 | lane | 工具 | 检查什么 |

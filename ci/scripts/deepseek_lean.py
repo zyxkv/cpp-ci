@@ -40,7 +40,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent          # standard/
+ROOT = Path(__file__).resolve().parent.parent          # ci/
 CONF_FILE = ROOT / "ci.conf"
 REPORTS = ROOT / "reports"
 LOGS = REPORTS / "logs"

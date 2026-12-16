@@ -281,7 +281,7 @@ User（程序拼接，动态部分见 <...>）：
 ### 11.1 离线（本机，无 key）—— 已验证
 
 ```bash
-cd standard
+cd ci
 
 # 门禁：有 sorry 就 fail
 python3 scripts/deepseek_lean.py check          # 预期 exit 1（靶子还在）
@@ -301,7 +301,7 @@ PROOF_ENABLED=1 PROOF_RESTORE=1 bash scripts/lanes/proof.sh    # 验证后恢复
 
 ```bash
 export DEEPSEEK_API_KEY=sk-...
-cd standard && PROOF_ENABLED=1 bash scripts/lanes/proof.sh
+cd ci && PROOF_ENABLED=1 bash scripts/lanes/proof.sh
 # 有 key ⇒ 自动走 prove 模式；模型输出只作为候选，lake build 通过才接受
 ```
 

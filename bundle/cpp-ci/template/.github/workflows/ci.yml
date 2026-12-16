@@ -1,4 +1,4 @@
-name: standard-ci
+name: cpp-ci
 
 # 通用 C/C++ 分层门禁（模板示例；路径按你自己的仓库调整）
 #   PR          -> fast（format/build/test，秒级）
