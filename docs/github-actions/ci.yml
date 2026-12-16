@@ -1,3 +1,14 @@
+# Repository self-test workflow for cpp-ci.
+#
+# Kept here (not in .github/workflows/) because creating workflow files requires a
+# GitHub token with the `workflow` scope, which the publishing token did not have.
+# To enable it in your fork or in this repository:
+#
+#   mkdir -p .github/workflows && git mv docs/github-actions/ci.yml .github/workflows/ci.yml
+#   git commit -m 'ci: enable self-test workflow' && git push
+#
+# (or paste it in the GitHub web UI under Actions > New workflow).
+
 name: ci
 
 on:
