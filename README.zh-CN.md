@@ -11,8 +11,6 @@
 | 静态层面是否干净？ | `lint`、`coverage` | clang-tidy、cppcheck、llvm-cov |
 | 该编过/该证的地方是否通过？ | `compilers`、`cross`、`proof` | clang/gcc/zig、zig 交叉、Lean 4（可接 DeepSeek 补证明） |
 
-在 Apple M2 Ultra 上对自带 sample 的实测：**fast 1.0 s / full 1.6 s / all 16.6 s**——八条 lane 的完整门禁，成本约等于一次编译。
-
 ```text
 fast    format → build → test                         ~1 s   每次保存/提交
 full    fast + lint + sanitize (+ tsan)               ~2 s   PR
@@ -113,17 +111,9 @@ DEFAULT_CC=gcc DEFAULT_CXX=g++ cppci run full
 
 `ci/ci.conf.local`（git 忽略）可按机器覆盖。
 
-## 编译器策略（实测，不靠猜）
+## 编译器策略
 
-完整数据：[ci/docs/compiler-matrix.md](ci/docs/compiler-matrix.md)。
-
-| 编译器 | 构建/测试 | ASan | UBSan | TSan | 交叉 |
-| --- | --- | --- | --- | --- | --- |
-| clang 23 | ✅ 0 告警 | ✅ | ✅ | ✅ | 经 zig |
-| gcc 16 | ✅ 0 告警 | ✅ | ✅ | ❌ macOS 无 libtsan | 经 zig |
-| zig cc 0.17 | ✅ 0 告警 | ❌ 无 ASan 运行时 | ✅（panic 形式） | ⚠️ 可能漏报 | ✅ 4 目标 |
-
-一句话：**clang 管分析与 sanitizer，gcc 做第二意见，zig 管发布/交叉与可复现**；clang/clangd/clang-tidy/clang-format 保持同一 LLVM 版本，`compile_commands.json` 才对它们含义一致。`clangd` 不是编译器——它读 CMake 生成的数据库，绝不要喂 `zig cc -MJ`。
+使用 Clang 做静态分析和 Sanitizer 检查，GCC 验证可移植性，Zig 或 CMake 工具链交叉构建 Linux 目标。参见[编译器矩阵](ci/docs/compiler-matrix.md)。clangd 读取主机构建的编译数据库。
 
 ## 形式化证明（可选 lane）
 
@@ -207,3 +197,16 @@ MIT，见 [LICENSE](LICENSE)。
 ---
 
 English: [README.md](README.md)
+
+## Codex
+
+运行 `bash codex/install.sh` 安装用户级技能和 CLI。在 Codex 新会话中调用 `$cpp-ci`，也可由任务自动匹配。参见[技能说明](codex/cpp-ci/SKILL.md)。升级后重新安装，已接入项目的模板保持原样。
+
+## Linux 目标
+
+运行 `CROSS_MODE=cmake cppci run cross` 构建 ARM64 Linux 工程。主机 build 与工程交叉构建自动检测 ccache。指定已授权的 BOARD_HOST 和 BOARD_TESTS 后，单独运行 `cppci run board`。各档位均不会自动连接设备。详见[使用说明](ci/docs/linux-board.md)。
+
+
+## 公开验证结果
+
+工作流示例只上传 `ci/reports/result.json` 中的检查状态。详细报告、板端标识、测试输出、编译路径和本地配置留在本地。使用外部证明服务前检查将发送的证明源码和诊断信息。

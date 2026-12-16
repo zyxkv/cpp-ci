@@ -68,7 +68,7 @@ LEAN_TOOL="lean4@${LEAN_NUM}"
 # ---- 选模式 ----
 RESTORE=()
 [ "${PROOF_RESTORE:-0}" = "1" ] && RESTORE=(--restore)
-if [ -n "$DEEPSEEK_API_KEY" ]; then
+if [ "${CPPCI_OFFLINE:-0}" != 1 ] && [ -n "$DEEPSEEK_API_KEY" ]; then
   MODE=prove
 elif [ -f "$PROOF_DIR/mock_proofs.json" ]; then
   MODE=mock

@@ -15,7 +15,7 @@
 ## 安装 / 更新
 
 ```bash
-bash verify-ci/skill/cpp-ci/install.sh --check
+bash skill/cpp-ci/install.sh --check
 ```
 
 - 默认安装到 `~/.dsh/skills/cpp-ci`（DSH 用户级 skill 根，rank 400）；

@@ -46,7 +46,7 @@ const PARAMETERS = {
     },
     mock: {
       type: 'boolean',
-      description: 'action=proof only: use the offline mock prover when DEEPSEEK_API_KEY is absent.',
+      description: 'action=proof only: force offline verification without calling an external provider.',
     },
     json: {
       type: 'boolean',

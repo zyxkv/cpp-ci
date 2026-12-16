@@ -4,12 +4,12 @@ import json, os, sys, glob
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPORTS = os.path.join(ROOT, "reports")
-LANE_ORDER = ["format", "build", "test", "lint", "sanitize", "tsan", "coverage", "compilers", "cross", "proof"]
+LANE_ORDER = ["format", "build", "test", "lint", "sanitize", "tsan", "coverage", "compilers", "cross", "board", "proof"]
 DEFAULT_REQUIRED = "format,build,test"
 
 
 def main():
-    req = [x.strip() for x in os.environ.get("REQUIRED_LANES", DEFAULT_REQUIRED).split(",") if x.strip()]
+    req = [x.strip() for x in os.environ.get("REQUIRED_LANES", DEFAULT_REQUIRED).replace(",", " ").split() if x.strip()]
     strict = os.environ.get("STRICT", "0") == "1"
     reps = {}
     for p in glob.glob(os.path.join(REPORTS, "*.json")):

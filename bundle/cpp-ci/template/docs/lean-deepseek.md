@@ -23,7 +23,7 @@
 ```mermaid
 flowchart LR
     C["C 代码<br/>sample/src/ringbuf.c"] --> S["规约 / 抽象模型<br/>invariant: size ≤ cap, head/tail 取模"]
-    Q["QCP 生成的 VC<br/>（可选：QCP → Lean 目标）"] --> S
+    Q["外部工具生成的验证条件"] --> S
     S --> T["Lean 4 定理<br/>proofs/lean/RingBuf.lean"]
     T -->|"含 sorry"| P["deepseek_lean.py prove/mock<br/>生成候选证明"]
     P --> B["lake build<br/>Lean 内核检查"]
@@ -37,7 +37,7 @@ flowchart LR
 文字版（同一条流水线）：
 
 ```text
- C 代码 ──(手写 invariant / QCP VC)──▶ Lean 定理（可能带 sorry）
+ C 代码 ──(手写 invariant / 验证条件)──▶ Lean 定理（可能带 sorry）
                                             │
                           ┌─────────────────┴─────────────────┐
                           │  check（门禁）                     │  prove / mock（补证明）
@@ -218,16 +218,9 @@ User（程序拼接，动态部分见 <...>）：
 
 ---
 
-## 8. 与 QCP 的关系
+## 8. 接入其他证明目标
 
-- QCP 的后端本身支持 Rocq/Lean（仓库 `QCP/repo/Lean` 有 Lean 侧库/基础设施），它的主要产物是 **VC（验证条件）**。
-- 本模块是"**LLM 补证明**"的通用外壳：它不关心目标是手写 invariant 还是 QCP 生成的 Lean 目标，只要目标在 Lean 工程里、`lake build` 能跑，就能：
-  1. 直接把 QCP 导出的 Lean 目标文件放进 `proofs/lean/`（或 `PROOF_DIR` 指向的目录）；
-  2. 用 `check` 当门禁，用 `prove` 尝试自动补 `sorry`。
-- 目前 `proofs/lean/` 里是**独立形式化**（ringbuf 的抽象模型），不依赖 QCP 运行；这样 CI 不引入 QCP 依赖，QCP 侧产物可以按需叠加。
-- 如果要接 QCP 的 Lean 目标：把 QCP 输出的 `.lean` 文件和它的 import 路径放进工程、在 `lakefile.toml` 里加 `require`（或 `LEAN_PATH`），然后把 `PROOF_DIR` 指过去即可。注意 QCP 若依赖 Mathlib，首次构建会慢很多（分钟级），`LEAN_TIMEOUT_S` 要相应调大。
-
----
+可以将外部工具生成的 Lean 验证条件放入独立工程，设置 PROOF_DIR 并检查所有依赖。先运行 check 建立基线。示例仅验证环形缓冲的抽象模型，源码与模型的对应关系仍需单独审查。
 
 ## 9. 成本 / 延迟 / 准确率预期与局限
 
@@ -244,7 +237,7 @@ User（程序拼接，动态部分见 <...>）：
 
 **局限与信任边界**
 
-1. **信任边界在抽象模型**：Lean 证明的是 `push/pop/size` 的数学模型，不是 C 代码的可执行语义。C 与模型之间的对应（refinement）要么人工 review，要么用 QCP 之类的工具生成 VC 后再证。
+1. **信任边界在抽象模型**：Lean 证明的是 `push/pop/size` 的数学模型，不是 C 代码的可执行语义。C 与模型之间的对应（refinement）要么人工 review，要么用外部验证工具生成 VC 后再证。
 2. **模型可能给出错误证明**：会被 `lake build` 拒绝（这正是本设计的意义）；但**内核通过 ≠ 定理有意义**——题面写错（例如 invariant 太弱）时，证明再漂亮也没用。所以 `RingBuf.lean` 的定理陈述要人工评审。
 3. **axiom / native_decide 是后门**：本工具在候选层面拒绝它们，但若人工提交的源码里出现，`check` 目前只查 sorry/admit；建议扩展到 `axiom`（可作为后续增强）。
 4. **9 个定理 ≠ C 代码正确**：本模块是"LLM 补证明"链路的**能力演示 + 门禁**，不是 ringbuf 的完整功能正确性证明（没有证明 `ringbuf_push` 真的写入 `data[head]`、`memcpy` 行为等）。
@@ -287,20 +280,20 @@ cd ci
 python3 scripts/deepseek_lean.py check          # 预期 exit 1（靶子还在）
 
 # lane：无 key 自动走 mock，填充后 build 校验，再恢复靶子
-PROOF_ENABLED=1 PROOF_RESTORE=1 bash scripts/lanes/proof.sh   # 预期 pass
+CPPCI_OFFLINE=1 PROOF_ENABLED=1 PROOF_RESTORE=1 bash scripts/lanes/proof.sh   # 预期 pass
 ```
 
 说明：`ci.conf` 里 `PROOF_ENABLED=0`（默认关）。本 lane 支持用环境变量强制开启（`ci.conf` 头部约定"环境变量同名可覆盖"，`proof.sh` 在 source `common.sh` 之后恢复了调用者显式给的值）：
 
 ```bash
 PROOF_ENABLED=1 bash scripts/lanes/proof.sh                    # 填充后保留证明
-PROOF_ENABLED=1 PROOF_RESTORE=1 bash scripts/lanes/proof.sh    # 验证后恢复靶子（可重复演示）
+CPPCI_OFFLINE=1 PROOF_ENABLED=1 PROOF_RESTORE=1 bash scripts/lanes/proof.sh    # 验证后恢复靶子（可重复演示）
 ```
 
 ### 11.2 真实 key
 
 ```bash
-export DEEPSEEK_API_KEY=sk-...
+# 通过本地凭据管理器注入 DEEPSEEK_API_KEY
 cd ci && PROOF_ENABLED=1 bash scripts/lanes/proof.sh
 # 有 key ⇒ 自动走 prove 模式；模型输出只作为候选，lake build 通过才接受
 ```
@@ -309,173 +302,13 @@ cd ci && PROOF_ENABLED=1 bash scripts/lanes/proof.sh
 
 ### 11.3 接入 `make proof` / `make all`
 
-`run_ci.sh` 的 `all` 档在 `PROOF_ENABLED=1` 时会带上 proof lane。本机因为 `ci.conf` 里是 0，需要 `ci.conf.local`（`common.sh` 支持）或直接调 lane；本仓库未改动 `ci.conf`。
+`run_ci.sh` 的 `all` 档在 `PROOF_ENABLED=1` 时会带上 proof lane。默认关闭。启用前须确认是否允许将 Lean 源码及错误诊断发送到配置的外部服务。
 
 ---
 
-## 12. 实测证据（2026-12-10，macOS arm64）
+## 12. 本地验证
 
-### 12.1 工具链安装
-
-```text
-$ elan toolchain install stable
-info: downloading https://releases.lean-lang.org/lean4/v4.36.0/lean-4.36.0-darwin_aarch64.tar.zst
-info: installing ~/.elan/toolchains/leanprover--lean4---v4.36.0
-leanprover/lean4:v4.36.0 installed - Lean (version 4.36.0, arm64-apple-darwin24.6.0, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
-
-$ elan default leanprover/lean4:v4.36.0
-info: default toolchain set to 'leanprover/lean4:v4.36.0'
-```
-
-```text
-$ cd proofs/lean && elan toolchain list
-leanprover/lean4:v4.36.0
-
-$ lean --version
-Lean (version 4.36.0, arm64-apple-darwin24.6.0, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
-
-$ lake --version
-Lake version 5.0.0-src+611c117 (Lean version 4.36.0)
-```
-
-### 12.2 `lake build`（原始状态，含 sorry 靶子——build 成功但警告 sorry）
-
-```text
-$ cd proofs/lean && lake build
-⚠ [2/4] Built RingBuf (246ms)
-warning: RingBuf.lean:63:8: declaration uses 'sorry'
-Build completed successfully (4 jobs).
-```
-
-注意：Lean 允许 `sorry` 通过 build（只给 warning），**所以门禁必须自己扫 sorry**，这正是 `check` 模式存在的原因。
-
-### 12.3 `check` 门禁（靶子存在 ⇒ fail，符合预期）
-
-```text
-$ python3 scripts/deepseek_lean.py check
-[deepseek_lean] FAIL: lake build OK 但发现 1 处未证明目标（sorry/admit）：pop_push_roundtrip(proofs/lean/RingBuf.lean:66)
-[deepseek_lean] 写入 reports/lean_proof.json（status=fail，0.29s）
-exit 1
-```
-
-### 12.4 lane `mock` 模式（无 key，端到端 pass）
-
-```text
-$ PROOF_ENABLED=1 PROOF_RESTORE=1 bash scripts/lanes/proof.sh
-[00:38:26] proof: mode=mock dir=proofs/lean model=deepseek-chat restore=1
-[deepseek_lean] PASS: pop_push_roundtrip 已由 mock 证明填充并通过 lake build
-[deepseek_lean] PASS: mock 填充 1 个目标并通过 lake build + 无 sorry
-[deepseek_lean] RESTORE: 已把 1 个文件恢复为原始（含 sorry 靶子）；填充版本归档在 reports/logs/lean_filled_20261210_003826/
-[deepseek_lean] 写入 reports/lean_proof.json（status=pass，1.08s）
-[00:38:27] proof: PASS（mock 填充 1 个目标并通过 lake build + 无 sorry）
-[00:38:27] lane proof: pass (mode=mock model=deepseek-chat)
-exit 0
-```
-
-填充后的目标（归档在 `reports/logs/lean_filled_20261210_003826/RingBuf.lean`）：
-
-```lean
-theorem pop_push_roundtrip (cap size : Nat) (h : size + 1 < cap) :
-    pop cap (push cap size) = size := by
-  -- PROOF_TARGET: pop_push_roundtrip
-  unfold push pop
-  simp only [h, ↓reduceIte, Nat.succ_ne_zero, Nat.succ_sub_one]
-```
-
-### 12.5 lane `check` 模式（临时移走 mock 文件，验证门禁 fail 路径）
-
-```text
-$ PROOF_ENABLED=1 bash scripts/lanes/proof.sh     # 此时无 mock 文件 ⇒ 自动 check
-[00:38:07] proof: mode=check dir=proofs/lean model=deepseek-chat restore=0
-[deepseek_lean] FAIL: lake build OK 但发现 1 处未证明目标（sorry/admit）：pop_push_roundtrip(proofs/lean/RingBuf.lean:66)
-[00:38:08] lane proof: fail (mode=check 未通过: ...)
-exit 1
-```
-
-### 12.6 跳过 / STRICT 语义
-
-```text
-$ bash scripts/lanes/proof.sh                    # ci.conf 里 PROOF_ENABLED=0
-[00:38:08] lane proof: skip (PROOF_ENABLED=0)    # exit 0，skip ≠ pass
-
-$ STRICT=1 python3 scripts/deepseek_lean.py prove
-[deepseek_lean] SKIP: 未设置 DEEPSEEK_API_KEY，跳过真实证明（可用 mock 模式离线验证整条链路）
-[deepseek_lean] FAIL: STRICT=1 要求真实 key
-exit 1
-```
-
-### 12.7 真实 API 路径（用无效 key 验证链路确实打到 `api.deepseek.com`）
-
-```text
-$ DEEPSEEK_API_KEY=sk-REDACTED-NOT-A-KEY python3 scripts/deepseek_lean.py prove --max-attempts 1
-[deepseek_lean]   attempt 1/1: API 错误: HTTP 401 Authorization Required:
-  {"error":{"message":"Authentication Fails, Your api key: ****ting is invalid (request_id: ...)","type":"authentication_error",...}}
-[deepseek_lean] FAIL: pop_push_roundtrip 在 1 次尝试后仍未证明
-[deepseek_lean] FAIL: 未证明目标: pop_push_roundtrip
-exit 1
-FILE_UNCHANGED                                    # 失败不落盘，源文件字节不变
-```
-
-这次运行同时验证了 **goal 探针**有效（`reports/logs/lean_prove.log`）：
-
-```text
-[goal-probe] ident=pop_push_roundtrip rc=0
-⊢ pop cap (push cap size) = size
-```
-
-### 12.8 错误证明会被内核拒绝（安全性验证）
-
-把 mock 换成一个错误的证明（`omega`，无法证明该等式）：
-
-```text
-$ python3 scripts/deepseek_lean.py mock --mock-file /tmp/bad_mock.json
-[deepseek_lean] FAIL: pop_push_roundtrip mock 证明未通过内核检查
-[deepseek_lean] FAIL: mock 未覆盖或未通过的目标: pop_push_roundtrip
-exit 1
-FILE_UNCHANGED                                    # 未通过内核的证明不会被写入
-```
-
-### 12.9 `reports/proof.json`（lane 汇总，最终状态）
-
-```json
-{
- "lane": "proof",
- "tool": "lean4@4.36.0",
- "status": "pass",
- "duration_s": 1.0,
- "notes": "mode=mock model=deepseek-chat",
- "cases": [
-  {"name": "pop_push_roundtrip", "status": "pass", "detail": "attempts=1 source=mock"},
-  {"name": "file:proofs/lean/RingBuf.lean", "status": "pass", "detail": "sha256=b798a652a61c1789"}
- ]
-}
-```
-
-### 12.10 `reports/lean_proof.json`（明细，节选）
-
-```json
-{
- "lane": "proof", "mode": "mock", "status": "pass",
- "notes": "mock 填充 1 个目标并通过 lake build + 无 sorry",
- "project": "proofs/lean", "model": "deepseek-chat",
- "base_url": "https://api.deepseek.com", "max_attempts": 5,
- "lean_version": "Lean (version 4.36.0, arm64-apple-darwin24.6.0, ... Release)",
- "lake_version": "Lake version 5.0.0-src+611c117 (Lean version 4.36.0)",
- "duration_s": 1.08, "restored_original": true,
- "targets": [{"id": "pop_push_roundtrip", "file": "proofs/lean/RingBuf.lean",
-              "line": 66, "accepted": true, "attempts": 1, "source": "mock"}],
- "attempts": [{"target": "pop_push_roundtrip", "attempt": 1, "source": "mock",
-               "accepted": true, "build_rc": 0,
-               "build_output_excerpt": "✔ [2/4] Built RingBuf (248ms)\nBuild completed successfully (4 jobs).\n",
-               "snippet": "unfold push pop\nsimp only [h, ↓reduceIte, Nat.succ_ne_zero, Nat.succ_sub_one]"}],
- "final_files": [{"path": "proofs/lean/RingBuf.lean",
-                  "sha256": "b798a652a61c178953da80a388fb3142564f0e7aa36a4454f2297bbe4661755a",
-                  "original_sha256": "1bff64aca9bc95718a51ed3d7ddd0a4e527068c50a09c368de130d92d92299bb"}],
- "log": "reports/logs/lean_prove.log"
-}
-```
-
----
+保留初始 `sorry` 时，check 应拒绝占位证明。运行 `cppci proof --mock` 后检查本地报告，并确认示例源码已恢复。用不成立的候选证明验证内核会拒绝错误结果。详细报告可能包含项目路径、源码、模型输入和错误输出，不应加入公开包。
 
 ## 13. 已知限制 / 后续可做
 

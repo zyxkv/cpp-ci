@@ -14,6 +14,8 @@ Instructions for AI coding agents (DeepSeek Harness, Codex, Cursor, Claude Code,
 | `skill/cpp-ci/` | `SKILL.md` (when/how to run the gates) + `bin/cppci` (CLI) + `install.sh` / `build-bundle.sh`. |
 | `bundle/cpp-ci/` | DeepSeek Harness plugin exposing the `cpp_ci` tool. **Generated payload** (`bin/`, `template/`, `references/`, `SKILL.md`) comes from `skill/` + `ci/`; do not hand-edit those. |
 
+Only distribute reviewed template files listed in `ci/template.files`. Keep project fixtures, machine-specific config and run evidence out of the public tree.
+
 Single source of truth: **`ci/`**. If you change a lane, a config key, or the sample, run `bash skill/cpp-ci/build-bundle.sh` afterwards so the plugin payload matches.
 
 ---
@@ -116,3 +118,5 @@ When you finish a task, report:
 - what changed and where (files, lane names),
 - anything still unverified (skipped lanes, cross artifacts not executed, proofs of the model rather than the code),
 - the evidence paths (`<project>/ci/reports/summary.md`, `result.json`).
+
+The board lane is explicit only. Use it with a trusted, authorized SSH alias and reviewed test executables. See ci/docs/linux-board.md. Validate the Codex install separately from DSH with bash codex/install.sh in an isolated CODEX_HOME and BIN_DIR.

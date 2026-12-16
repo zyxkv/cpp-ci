@@ -42,9 +42,7 @@ cp "$HERE/bin/cppci" "$DST/bin/cppci"
 chmod +x "$DST/bin/cppci"
 
 # CI 模板（排除构建/报告产物）
-rsync -a --exclude 'reports/' --exclude 'build/' --exclude 'build-*/' --exclude '.cache/' \
-  --exclude '__pycache__/' --exclude 'ci.conf.local' --exclude '*.o' --exclude 'a.out' --exclude '.DS_Store' \
-  "$CI_TEMPLATE/" "$DST/template/"
+rsync -a --no-links --files-from="$REPO/ci/template.files" "$CI_TEMPLATE/" "$DST/template/"
 
 # 参考文档
 [ -f "$CI_TEMPLATE/docs/compiler-matrix.md" ] && cp "$CI_TEMPLATE/docs/compiler-matrix.md" "$DST/references/"

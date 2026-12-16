@@ -42,6 +42,8 @@ for lane in $LANES; do
 done
 
 say "================ 聚合门禁 ================"
+REQUIRED_LANES="${REQUIRED_LANES:-$LANES}"
+export STRICT REQUIRED_LANES
 python3 "$STD_ROOT/scripts/aggregate.py"
 RC=$?
 TOTAL=$(( $(date +%s) - START ))

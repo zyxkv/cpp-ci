@@ -17,7 +17,7 @@
 - `action`：`doctor` / `init` / `run` / `status` / `proof` / `self-check` / `guide` / `lanes`
 - `dir`：项目目录（`init` 必填；`run/status/proof` 用作工作目录）
 - `tier`：`run` 的档位（`fast`/`full`/`all`/单 lane）
-- `mock`：`proof` 在无 `DEEPSEEK_API_KEY` 时用离线 mock
+- `mock`：`proof` 强制使用离线模式
 - `json`：doctor/status/proof 的机器可读输出
 
 典型调用：

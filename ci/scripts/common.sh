@@ -5,9 +5,9 @@ set -uo pipefail
 STD_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$STD_ROOT"
 
-# PATH：Homebrew / GNU make / 用户本地 / opam（可选）
-export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/opt/homebrew/opt/make/libexec/gnubin:/opt/homebrew/opt/llvm/bin:$HOME/.local/bin:$PATH"
-[ -d "$HOME/.opam/qcp-rocq/bin" ] && export PATH="$HOME/.opam/qcp-rocq/bin:$PATH"
+# PATH：Homebrew / GNU make / 用户本地
+export CTEST_NO_TESTS_ACTION=error
+export PATH="$HOME/.local/share/cppci/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/opt/homebrew/opt/make/libexec/gnubin:/opt/homebrew/opt/llvm/bin:$HOME/.local/bin:$PATH"
 
 # macOS SDK 兜底（CLT/OS 版本错配时自动选可用 SDK）
 if [ -f "$STD_ROOT/scripts/sdk_env.sh" ] && [ "$(uname -s)" = "Darwin" ] && [ -z "${SDKROOT:-}" ]; then
@@ -89,4 +89,31 @@ list_sources() {
     -not -path "*/build/*" -not -path "*/build-*/*" -not -path "*/CMakeFiles/*" \
     -not -path "*/reports/*" \
     | sort
+}
+
+# Reconfigure both launchers explicitly so an old CMake cache cannot keep them on.
+cache_args() {
+  local launcher=""
+  rm -f "$LOGS/$lane.ccache" "$LOGS/$lane-cache.txt"
+  unset CCACHE_STATSLOG
+  case "$CACHE_MODE" in
+    auto|required)
+      launcher="$(command -v ccache || true)"
+      if [[ "$CACHE_MODE" == required && -z "$launcher" ]]; then
+        warn "CACHE_MODE=required: ccache missing"; return 1
+      fi ;;
+    off) ;;
+    *) warn "unknown CACHE_MODE: $CACHE_MODE"; return 1 ;;
+  esac
+  CACHE_ARGS=("-DCMAKE_C_COMPILER_LAUNCHER=$launcher" "-DCMAKE_CXX_COMPILER_LAUNCHER=$launcher")
+  if [[ -n "$launcher" ]]; then
+    export CCACHE_STATSLOG="$LOGS/$lane.ccache"
+    : > "$CCACHE_STATSLOG"
+    say "ccache: $launcher"
+  fi
+}
+cache_report() {
+  if [[ -n "${CCACHE_STATSLOG:-}" && -f "$CCACHE_STATSLOG" ]]; then
+    ccache --show-log-stats > "$LOGS/$lane-cache.txt" 2>&1 || warn "ccache statistics unavailable"
+  fi
 }

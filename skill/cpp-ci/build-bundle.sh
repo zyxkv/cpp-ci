@@ -15,9 +15,10 @@ cp "$HERE/bin/cppci" "$BUNDLE/bin/cppci"
 chmod +x "$BUNDLE/bin/cppci"
 cp "$HERE/SKILL.md" "$BUNDLE/SKILL.md"
 
-rsync -a --delete --exclude 'reports/' --exclude 'build/' --exclude 'build-*/' --exclude '.cache/' \
-  --exclude '__pycache__/' --exclude 'ci.conf.local' --exclude '*.o' --exclude 'a.out' --exclude '.DS_Store' \
-  "$CI_TEMPLATE/" "$BUNDLE/template/"
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+rsync -a --no-links --files-from="$REPO/ci/template.files" "$CI_TEMPLATE/" "$stage/"
+rsync -a --delete "$stage/" "$BUNDLE/template/"
 
 [ -f "$CI_TEMPLATE/docs/compiler-matrix.md" ] && cp "$CI_TEMPLATE/docs/compiler-matrix.md" "$BUNDLE/references/"
 [ -f "$CI_TEMPLATE/docs/lean-deepseek.md" ] && cp "$CI_TEMPLATE/docs/lean-deepseek.md" "$BUNDLE/references/"

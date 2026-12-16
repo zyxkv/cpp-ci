@@ -1,0 +1,4 @@
+interface:
+  display_name: "C/C++ CI"
+  short_description: "增量编译、CTest、静态分析、交叉编译与板端回归验证"
+  default_prompt: "使用 $cpp-ci 验证当前 C/C++ 工程的改动并分析失败用例。"

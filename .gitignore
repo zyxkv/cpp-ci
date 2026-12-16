@@ -15,3 +15,14 @@ a.out
 node_modules/
 __pycache__/
 *.pyc
+.env
+.env.*
+*.log
+*.pem
+*.key
+*.p12
+*.patch
+*.diff
+*.local
+*.local.*
+compile_commands.json

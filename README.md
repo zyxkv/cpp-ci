@@ -11,8 +11,6 @@ It answers four questions with unambiguous PASS/FAIL instead of "it built":
 | Is the code statically sound? | `lint`, `coverage` | clang-tidy, cppcheck, llvm-cov |
 | Does it build and prove everywhere it must? | `compilers`, `cross`, `proof` | clang/gcc/zig, zig cross-targets, Lean 4 (+ DeepSeek-assisted proofs) |
 
-Measured on an Apple M2 Ultra against the bundled sample project: **fast 1.0 s, full 1.6 s, all 16.6 s** — a full eight-lane gate that costs about as much as a compile.
-
 ```text
 fast    format → build → test                         ~1 s   every save / commit
 full    fast + lint + sanitize (+ tsan)               ~2 s   pull request
@@ -115,17 +113,9 @@ DEFAULT_CC=gcc DEFAULT_CXX=g++ cppci run full
 
 `ci/ci.conf.local` (git-ignored) overrides anything per machine.
 
-## Compiler strategy (measured, not guessed)
+## Compiler strategy
 
-Full data: [`ci/docs/compiler-matrix.md`](ci/docs/compiler-matrix.md).
-
-| Compiler | Build/tests | ASan | UBSan | TSan | Cross |
-| --- | --- | --- | --- | --- | --- |
-| clang 23 | ✅ 0 warnings | ✅ | ✅ | ✅ | via zig |
-| gcc 16 | ✅ 0 warnings | ✅ | ✅ | ❌ no libtsan on macOS | via zig |
-| zig cc 0.17 | ✅ 0 warnings | ❌ no ASan runtime | ✅ (panic) | ⚠️ can miss races | ✅ 4 targets |
-
-Short version: **clang for analysis and sanitizers, gcc for a second opinion, zig for release/cross builds and reproducibility**, and keep one LLVM version across clang/clangd/clang-tidy/clang-format so `compile_commands.json` means the same thing to all of them. `clangd` is not a compiler — it reads the CMake-generated database, never a `zig cc -MJ` stream.
+Use Clang for static analysis and sanitizers, GCC for portability checks, and Zig or a CMake toolchain for Linux cross-builds. Check actual compiler versions and per-case results using the [matrix guide](ci/docs/compiler-matrix.md). Keep clangd on the host CMake compilation database.
 
 ## Formal proofs (optional lane)
 
@@ -205,3 +195,16 @@ Architecture, tier rationale, and the lane-by-lane contract: [`ci/README.md`](ci
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Codex
+
+Run `bash codex/install.sh` to install the Codex skill and CLI in your user profile. Invoke `$cpp-ci` for CMake development. See [the skill](codex/cpp-ci/SKILL.md). Reinstall after updates. Existing project templates stay unchanged.
+
+## Linux targets
+
+Use `CROSS_MODE=cmake cppci run cross` for an ARM64 Linux CMake build. Host build and project cross builds auto-detect ccache. After reviewing the tests and authorizing the SSH target, set BOARD_HOST and BOARD_TESTS for the separate `cppci run board` command. No tier invokes board automatically. See [configuration and examples](ci/docs/linux-board.md).
+
+
+## Publishing results
+
+Share only the gate status in `ci/reports/result.json`. Keep detailed logs, board identifiers, test output, compiler paths and local configuration private. The example workflows upload only that status file. Review any proof source and diagnostics before using an external provider.

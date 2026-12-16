@@ -30,7 +30,6 @@ $EDITOR ci.conf          # 例如 SRC_DIR="src"、BUILD_SYSTEM="cmake"、TEST_CM
 | all | `./scripts/run_ci.sh all` | full + coverage + compilers + cross（+ proof） | nightly / 发布 |
 | 单 lane | `./scripts/run_ci.sh <lane>` | 任意 | 排障/局部验证 |
 
-> 实测（Apple M2 Ultra / 24 核 / 192 GB，sample 工程）：**fast 1.0 s / full 1.6 s / all 16.6 s**（compilers 12 s + cross 2 s + proof 1 s）。
 > 环境变量可覆盖 `ci.conf` 任意项：`PROOF_ENABLED=1 ./scripts/run_ci.sh all`、`MATRIX_ADVISORY=0 make all`、`DEFAULT_CC=gcc ./scripts/run_ci.sh fast`。
 
 | lane | 工具 | 检查什么 |
@@ -63,7 +62,7 @@ $EDITOR ci.conf          # 例如 SRC_DIR="src"、BUILD_SYSTEM="cmake"、TEST_CM
 
 ## 4. 编译器策略（结论）
 
-> 完整实测与选项清单见 [docs/compiler-matrix.md](docs/compiler-matrix.md)。
+> 验证方法与选项清单见 [docs/compiler-matrix.md](docs/compiler-matrix.md)。
 
 | 用途 | 推荐 | 原因 |
 | --- | --- | --- |
@@ -78,14 +77,14 @@ $EDITOR ci.conf          # 例如 SRC_DIR="src"、BUILD_SYSTEM="cmake"、TEST_CM
 
 ```bash
 # 校验现有 Lean 证明（无 sorry）
-./scripts/run_ci.sh proof
+python3 scripts/deepseek_lean.py check
 
 # 让 DeepSeek 尝试补全 sorry（需要 DEEPSEEK_API_KEY）
-export DEEPSEEK_API_KEY=sk-...
-PROOF_ENABLED=1 PROVE=1 ./scripts/run_ci.sh proof
+# 通过环境中的凭据管理器注入 DEEPSEEK_API_KEY
+PROOF_ENABLED=1 ./scripts/run_ci.sh proof
 
 # 无 key / 离线演示（mock）
-./scripts/lanes/proof.sh
+CPPCI_OFFLINE=1 PROOF_ENABLED=1 PROOF_RESTORE=1 bash scripts/lanes/proof.sh
 ```
 
 规则：**只接受 Lean 内核检查通过的证明**；含 `sorry`/`admit` 一律失败；每次尝试与最终证书存 `reports/`。详见 [docs/lean-deepseek.md](docs/lean-deepseek.md)。
@@ -107,7 +106,7 @@ ci/
 ├── proofs/lean/             ← Lean 4 项目（定理 + mock 证明）
 ├── sample/                  ← 参考工程（C 库 + C++ 封装 + ctest）
 ├── docs/
-│   ├── compiler-matrix.md   ← 编译器实测与选项建议
+│   ├── compiler-matrix.md   ← 编译器矩阵与选项建议
 │   └── lean-deepseek.md     ← 形式化证明模块
 └── reports/                 ← 产物（不入库）
 ```
@@ -127,20 +126,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang clang-tidy clang-format
-      - run: cd ci && ./scripts/run_ci.sh fast
+      - run: cd ci && ./scripts/run_ci.sh fast > /dev/null 2>&1
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: reports, path: ci/reports/ }
+        with: { name: reports, path: ci/reports/result.json }
   full:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang clang-tidy clang-format cppcheck gcc
-      - run: cd ci && STRICT=1 ./scripts/run_ci.sh full
+      - run: cd ci && STRICT=1 ./scripts/run_ci.sh full > /dev/null 2>&1
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: reports-full, path: ci/reports/ }
+        with: { name: reports-full, path: ci/reports/result.json }
 ```
 
 ## 9. 设计规则（新增 lane 前先读）
@@ -151,3 +150,9 @@ jobs:
 4. 必须有负例（证明检测本身有效）；
 5. 缺工具时默认 skip，`STRICT=1` 时失败——skip 不等于 pass。
 ```
+
+严格模式下默认要求本次所选的检查项全部通过，可用 REQUIRED_LANES 传入逗号或空格分隔的必需项。主机构建自动导出 compile_commands.json。
+
+## Linux 目标
+
+`CROSS_MODE=cmake cppci run cross` 交叉编译当前 CMake 工程。主机 build 和工程交叉构建自动检测 ccache。使用 `cppci run board` 显式执行获准的 SSH 测试，单项失败或超时即失败。详见 [Linux 交叉编译、缓存和板端测试](docs/linux-board.md)。

@@ -16,7 +16,7 @@ This skill bundles three things, all inside this directory:
 ## When to use
 
 - Start or adopt a C/C++ project and need a standard gate set.
-- User asks for CI, sanitizers, clang-tidy, coverage, cross-compile (zig), clangd setup, or formal verification (Lean/QCP).
+- User asks for CI, sanitizers, clang-tidy, coverage, cross-compile (zig), clangd setup, or formal verification (Lean).
 - Debugging build/lint/sanitizer failures that should be reproducible and reported.
 
 ## Workflow (run these, don't improvise)
@@ -48,9 +48,9 @@ Any tier/lane can be run directly: `cppci run proof`, `cppci run compilers`, `cp
 
 ## References
 
-- `references/overview.md` — design, tiers, flowchart, mapping to the original QCP verify-ci pipeline.
-- `references/compiler-matrix.md` — measured clang/gcc/zig matrix, sanitizer support, zig cross targets, clangd guidance, compile-option recommendations.
-- `references/lean-deepseek.md` — DeepSeek + Lean 4 proof module: architecture, prompt/retry strategy, safety rules, QCP integration, costs/limits.
+- `references/overview.md` — design, tiers, flowchart.
+- `references/compiler-matrix.md` — clang/gcc/zig matrix, sanitizer support, zig cross targets, clangd guidance, compile-option recommendations.
+- `references/lean-deepseek.md` — DeepSeek + Lean 4 proof module: architecture, prompt/retry strategy, safety rules, external verification conditions, costs/limits.
 
 ## Limits
 

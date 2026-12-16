@@ -29,12 +29,12 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install cmake ninja llvm clang-format
       - name: Run fast gate
-        run: cd ci && ./scripts/run_ci.sh fast
+        run: cd ci && ./scripts/run_ci.sh fast >/dev/null 2>&1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: reports-fast-${{ matrix.os }}
-          path: ci/reports/
+          path: ci/reports/result.json
           if-no-files-found: warn
 
   full:
@@ -45,12 +45,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang clang-tidy clang-format cppcheck gcc
       - name: Run full gate (strict)
-        run: cd ci && STRICT=1 ./scripts/run_ci.sh full
+        run: cd ci && STRICT=1 ./scripts/run_ci.sh full >/dev/null 2>&1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: reports-full
-          path: ci/reports/
+          path: ci/reports/result.json
 
   all:
     name: all (nightly / manual)
@@ -64,14 +64,14 @@ jobs:
           curl -fsSL https://ziglang.org/download/0.14.1/zig-linux-x86_64-0.14.1.tar.xz -o /tmp/zig.tar.xz
           mkdir -p /opt/zig && tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1
           echo "/opt/zig" >> "$GITHUB_PATH"
-      - name: Run all gate (coverage/compilers/cross; proof needs key)
+      - name: Run all gate (offline proofs only)
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          CPPCI_OFFLINE: "1"
         run: |
           cd ci
-          COVERAGE=1 PROOF_ENABLED=${PROOF_ENABLED:-0} ./scripts/run_ci.sh all
+          COVERAGE=1 PROOF_ENABLED=${PROOF_ENABLED:-0} ./scripts/run_ci.sh all >/dev/null 2>&1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: reports-all
-          path: ci/reports/
+          path: ci/reports/result.json

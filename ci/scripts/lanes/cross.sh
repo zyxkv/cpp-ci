@@ -7,6 +7,19 @@ set -uo pipefail
 . "$(dirname "$0")/../common.sh"
 lane=cross; start=$(date +%s); lane_init "$lane"
 if [ "${CROSS:-1}" != "1" ]; then lane_finish "$lane" zig skip 0 "CROSS=0"; exit 0; fi
+if [[ "$CROSS_MODE" == cmake || ( "$CROSS_MODE" == auto && "$SRC_DIR" != sample ) ]]; then
+  . "$STD_ROOT/scripts/cross_build.sh"
+  if cross_build; then
+    case_result "$CROSS_TARGET:build" pass "$CROSS_OUT"
+    case_result "$CROSS_TARGET:run" skip "compile and link only"
+    lane_finish "$lane" cmake pass "$(( $(date +%s) - start ))" "$CROSS_TARGET ($CROSS_OUT)"
+    exit 0
+  fi
+  case_result "$CROSS_TARGET:build" fail "see $LOGS/cross.log"
+  lane_finish "$lane" cmake fail "$(( $(date +%s) - start ))" "cross build failed"
+  exit 1
+fi
+if [[ "$CROSS_MODE" != auto && "$CROSS_MODE" != sample ]]; then die "unknown CROSS_MODE"; fi
 if ! have zig; then lane_finish "$lane" zig skip 0 "zig missing"; exit 0; fi
 case_result "zig:version" pass "$(zig version 2>/dev/null | head -1)"
 
