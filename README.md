@@ -1,5 +1,7 @@
 # cpp-ci
 
+![cpp-ci for C/C++ — cppci run full](docs/assets/cpp-ci-banner.jpg)
+
 A **layered, evidence-first CI for C/C++ projects**, plus a CLI, a DeepSeek Harness skill, and a DSH plugin that install it for you.
 
 It answers four questions with unambiguous PASS/FAIL instead of "it built":

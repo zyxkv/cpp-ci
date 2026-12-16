@@ -1,5 +1,7 @@
 # cpp-ci
 
+![cpp-ci 自动化验证工具与命令 cppci run full](docs/assets/cpp-ci-banner.jpg)
+
 面向 C/C++ 的**分层、以证据为准的 CI**，附带 CLI、DeepSeek Harness skill 与 DSH 插件——装一次，之后任何 C/C++ 项目直接可用。
 
 它用明确的 PASS/FAIL 回答四个问题，而不是只说"能编过"：
