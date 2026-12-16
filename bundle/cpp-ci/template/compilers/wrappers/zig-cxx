@@ -1,0 +1,3 @@
+#!/bin/sh
+# zig c++ 的 CMake 兼容 wrapper
+exec zig c++ "$@"

@@ -1,0 +1,35 @@
+{
+  "name": "cpp-ci",
+  "version": "1.1.0",
+  "private": true,
+  "description": "C/C++ standard CI toolkit for DeepSeek Harness: installs a layered CI (fast/full/all) into CMake projects and exposes it as the cpp_ci tool.",
+  "type": "module",
+  "exports": {
+    ".": "./lib/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "lib",
+    "bin",
+    "template",
+    "references",
+    "locale",
+    "docs",
+    "SKILL.md",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "icon": "./icon.svg",
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zyxkv/cpp-ci.git"
+  }
+}

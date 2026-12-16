@@ -1,0 +1,97 @@
+name: ci
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  self-test:
+    name: self-test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-24.04, macos-14 ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang clang-tidy clang-format cppcheck gcc python3
+
+      - name: Install toolchain (macOS)
+        if: runner.os == 'macOS'
+        run: brew install cmake ninja llvm clang-format cppcheck gcc
+
+      - name: cppci doctor
+        run: ./skill/cpp-ci/bin/cppci doctor
+
+      - name: Self-check (fast tier on the bundled sample)
+        run: ./skill/cpp-ci/bin/cppci self-check
+
+      - name: Full gate on the sample project
+        run: |
+          cd ci
+          STRICT=1 ./scripts/run_ci.sh full
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-${{ matrix.os }}
+          path: |
+            ci/reports/summary.md
+            ci/reports/*.json
+          if-no-files-found: warn
+
+  plugin:
+    name: plugin bundle validation
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Payload is in sync with ci/
+        run: |
+          bash skill/cpp-ci/build-bundle.sh
+          git diff --exit-code -- bundle/cpp-ci || {
+            echo "::error::bundle payload is stale; run 'bash skill/cpp-ci/build-bundle.sh' and commit"
+            exit 1
+          }
+      - name: JavaScript syntax
+        run: node --check bundle/cpp-ci/lib/index.js
+      - name: Manifest and locales are valid JSON
+        run: |
+          python3 - <<'PY'
+          import json
+          for p in ("bundle/cpp-ci/package.json", "bundle/cpp-ci/locale/en.json", "bundle/cpp-ci/locale/zh.json"):
+              json.load(open(p, encoding="utf-8"))
+              print("ok", p)
+          PY
+      - name: Patch and icon are well formed
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          ET.parse("bundle/cpp-ci/icon.svg")
+          print("ok icon.svg")
+          PY
+          python3 -c "import sys;d=open('bundle/cpp-ci/cordis.patch.yml').read();assert 'insert' in d and 'cpp-ci' in d;print('ok cordis.patch.yml')"
+      - name: Plugin registers its tool (dependency-free import)
+        run: |
+          cd bundle/cpp-ci
+          node --input-type=module -e "
+          import('./lib/index.js').then((m) => {
+            const regs = [];
+            m.apply({ tools: { register: (t) => regs.push(t) } });
+            if (regs.length !== 1 || regs[0].name !== 'cpp_ci') {
+              console.error('unexpected registrations', regs.map((r) => r.name));
+              process.exit(1);
+            }
+            console.log('registered', regs[0].name);
+          });
+          "

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="C/C++ CI toolkit">
+  <rect width="128" height="128" rx="26" fill="#0b1f3a"/>
+  <rect x="16" y="34" width="96" height="66" rx="10" fill="#12294d" stroke="#2f6bff" stroke-width="3"/>
+  <path d="M34 50 L50 67 L34 84" fill="none" stroke="#7ee787" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M58 84 L86 84" stroke="#7ee787" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="99" cy="30" r="15" fill="#2f6bff"/>
+  <path d="M92 30 L97 35 L107 23" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

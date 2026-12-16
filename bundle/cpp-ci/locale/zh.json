@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "C/C++ CI 工具链",
+    "description": "安装并运行分层 C/C++ CI（格式检查、-Werror 构建、测试、clang-tidy、ASan/UBSan、编译器矩阵、zig 交叉编译、Lean 证明），并提供 cpp_ci 工具。",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "C/C++ CI toolkit",
+    "description": "Installs and runs a layered C/C++ CI - format, build with -Werror, tests, clang-tidy, ASan/UBSan, compiler matrix, zig cross-compile, Lean proof - and exposes it as the cpp_ci tool.",
+    "detail": "docs/DETAIL.md"
+  }
+}

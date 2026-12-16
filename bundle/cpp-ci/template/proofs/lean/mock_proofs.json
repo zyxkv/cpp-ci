@@ -1,0 +1,12 @@
+{
+  "_comment": "proofs/lean/mock_proofs.json — 离线 mock 模式（无 DEEPSEEK_API_KEY 时）的靶子证明片段。用于本机演示与 CI 无 key 场景；片段同样必须通过 lake build 内核检查，否则不会被接受。",
+  "targets": {
+    "pop_push_roundtrip": {
+      "proof": [
+        "unfold push pop",
+        "simp only [h, ↓reduceIte, Nat.succ_ne_zero, Nat.succ_sub_one]"
+      ],
+      "note": "push 在 h 下必成功，size 变为 size+1；pop 时 size+1 ≠ 0，故 size+1-1 = size。"
+    }
+  }
+}

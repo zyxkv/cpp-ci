@@ -1,0 +1,17 @@
+# CI artifacts
+reports/
+build/
+build-*/
+.cache/
+ci.conf.local
+.lake/
+*.o
+*.a
+*.out
+a.out
+*.profraw
+*.profdata
+.DS_Store
+node_modules/
+__pycache__/
+*.pyc

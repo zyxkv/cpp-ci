@@ -1,0 +1,422 @@
+#!/usr/bin/env python3
+"""cppci — 通用 C/C++ CI 工具链 CLI（cpp-ci skill 自带工具）。
+
+一键把标准 CI 装进任意 C/C++ 项目（CMake），并驱动三档门禁：
+  fast（format+build+test，秒级） / full（+lint+sanitize） / all（+compilers+cross+proof）。
+
+常用：
+  cppci doctor                 检查本机工具链
+  cppci init [项目目录]         安装 CI 模板到 <项目>/ci
+  cppci run fast|full|all      在已安装的项目里跑门禁
+  cppci status                 看最近一次 summary
+  cppci proof --mock           形式化证明 lane（无 key 用 mock）
+  cppci self-check             自检：用内置 sample 跑一遍 fast
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+VERSION = "1.1.0"
+SKILL_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+CI_MARKER = ".cppci.json"
+
+
+def _resolve_template():
+    """Locate the CI template.
+
+    Works in all three layouts without extra configuration:
+      1. CPPCI_TEMPLATE (explicit override, used by the DSH plugin);
+      2. <skill>/template          - installed skill, or the plugin bundle;
+      3. <repo>/ci                 - a plain checkout of this repository.
+    """
+    here = os.path.dirname(os.path.realpath(__file__))
+    candidates = []
+    env = os.environ.get("CPPCI_TEMPLATE")
+    if env:
+        candidates.append(env)
+    candidates.append(os.path.join(SKILL_DIR, "template"))
+    candidates.append(os.path.join(os.path.dirname(os.path.dirname(SKILL_DIR)), "ci"))
+    for cand in candidates:
+        if cand and os.path.isfile(os.path.join(cand, "ci.conf")):
+            return os.path.abspath(cand)
+    return None
+
+
+TEMPLATE = _resolve_template()
+
+TIERS = {
+    "fast": "format + build + test（开发/保存前，约 1 s）",
+    "full": "fast + lint + sanitize（+tsan）（PR/合并前，约 2 s）",
+    "all": "full + compilers + cross（+coverage/proof）（nightly/发布，约 15 s）",
+    "compilers": "编译器矩阵：clang / gcc / zig",
+    "cross": "zig 交叉编译（linux/win/musl）",
+    "proof": "Lean 4 + DeepSeek 形式化证明 lane",
+}
+
+REQUIRED = ["python3", "cmake", "clang", "clang-format"]
+OPTIONAL = ["ninja", "clang-tidy", "cppcheck", "gcc-16", "g++-16", "zig", "lean", "lake", "llvm-cov", "clangd"]
+
+
+def _path():
+    extra = [
+        "/opt/homebrew/bin",
+        "/opt/homebrew/opt/llvm/bin",
+        os.path.expanduser("~/.elan/bin"),
+        os.path.expanduser("~/.local/bin"),
+        "/usr/local/bin",
+    ]
+    return os.pathsep.join(extra + [os.environ.get("PATH", "")])
+
+
+def die(msg, code=2):
+    print("cppci: " + msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def require_template():
+    if TEMPLATE:
+        return TEMPLATE
+    die(
+        "找不到 CI 模板（template/ci.conf）。已尝试 CPPCI_TEMPLATE、"
+        "<skill>/template、<repo>/ci。请用 CPPCI_TEMPLATE=/path/to/ci 指定。"
+    )
+
+
+def which(name):
+    return shutil.which(name, path=_path())
+
+
+def sh(cmd, cwd=None, env=None, capture=False):
+    e = dict(os.environ)
+    e["PATH"] = _path()
+    if env:
+        e.update(env)
+    kw = {"cwd": cwd, "env": e}
+    if capture:
+        kw["stdout"] = subprocess.PIPE
+        kw["stderr"] = subprocess.STDOUT
+        kw["text"] = True
+    return subprocess.run(cmd, **kw)
+
+
+def tool_version(name):
+    o = shutil.which(name, path=_path())
+    if not o:
+        return None
+    try:
+        if name.startswith("zig"):
+            out = sh([o, "version"], capture=True).stdout or ""
+        else:
+            out = sh([o, "--version"], capture=True).stdout or ""
+        return out.splitlines()[0].strip() if out else "?"
+    except Exception:
+        return "?"
+
+
+def find_ci(start=None):
+    """向上寻找已安装的 CI 目录（含 ci.conf 与 scripts/run_ci.sh）。"""
+    cur = os.path.abspath(start or os.getcwd())
+    for _ in range(8):
+        for cand in (cur, os.path.join(cur, "ci")):
+            if os.path.isfile(os.path.join(cand, "ci.conf")) and os.path.isfile(
+                os.path.join(cand, "scripts", "run_ci.sh")
+            ):
+                return cand
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    return None
+
+
+def copy_template(dst, include_sample=True, force=False):
+    def ignore(dirpath, names):
+        skip = set()
+        for n in names:
+            if n in ("reports", ".cache", "__pycache__", "build", "ci.conf.local") or n.startswith("build-"):
+                skip.add(n)
+            if not include_sample and n == "sample":
+                skip.add(n)
+        return skip
+
+    if os.path.isdir(dst):
+        if not force:
+            die("目标已存在：%s（用 --force 覆盖，但会保留 ci.conf.local）" % dst)
+        local = os.path.join(dst, "ci.conf.local")
+        keep = open(local, encoding="utf-8").read() if os.path.isfile(local) else None
+        shutil.rmtree(dst)
+        shutil.copytree(TEMPLATE, dst, ignore=ignore)
+        if keep is not None:
+            open(local, "w", encoding="utf-8").write(keep)
+    else:
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copytree(TEMPLATE, dst, ignore=ignore)
+
+
+def patch_conf(ci_dir, values):
+    p = os.path.join(ci_dir, "ci.conf")
+    lines = open(p, encoding="utf-8").read().splitlines()
+    out = []
+    for line in lines:
+        done = False
+        for k, v in values.items():
+            if re.match(r"^" + re.escape(k) + r"=", line):
+                out.append(('%s="$' + '{%s:-%s}"') % (k, k, v))
+                done = True
+                break
+        if not done:
+            out.append(line)
+    open(p, "w", encoding="utf-8").write("\n".join(out) + "\n")
+
+
+def cmd_doctor(args):
+    if not args.json:
+        print("cppci doctor — 工具链检查")
+    ok = True
+    rows = []
+    for name in REQUIRED:
+        v = tool_version(name) if which(name) else None
+        rows.append((name, "required", v or "MISSING"))
+        if not v:
+            ok = False
+    for name in OPTIONAL:
+        v = tool_version(name) if which(name) else None
+        rows.append((name, "optional", v or "not installed"))
+    if args.json:
+        print(json.dumps({"ok": ok, "tools": [{"name": n, "kind": k, "version": v} for n, k, v in rows]}, indent=1, ensure_ascii=False))
+    else:
+        for n, k, v in rows:
+            print("  %-14s %-9s %s" % (n, k, v))
+        print()
+        print("提示：macOS 可一次性安装：")
+        print("  brew install cmake ninja llvm clang-format cppcheck zig gcc")
+        print("  Lean: brew install elan-init && elan toolchain install stable && elan default stable")
+    return 0 if ok else 1
+
+
+def cmd_init(args):
+    target = os.path.abspath(args.target or ".")
+    if not os.path.isdir(target):
+        die("目标目录不存在：%s" % target)
+    if not os.path.isfile(os.path.join(target, "CMakeLists.txt")) and not args.force:
+        die("未找到 %s/CMakeLists.txt：本模板当前实现为 CMake 项目（加 --force 可在非 CMake 目录安装，但 build lane 需要你自己适配）" % target)
+    require_template()
+    ci_dir = os.path.join(target, args.ci_dir)
+    copy_template(ci_dir, include_sample=False, force=args.force)
+
+    src_rel = os.path.relpath(target, ci_dir)
+    name = args.name
+    if not name:
+        try:
+            txt = open(os.path.join(target, "CMakeLists.txt"), encoding="utf-8", errors="replace").read()
+            m = re.search(r"project\s*\(\s*\"?([A-Za-z0-9_.-]+)", txt)
+            name = m.group(1) if m else os.path.basename(target.rstrip("/"))
+        except OSError:
+            name = os.path.basename(target.rstrip("/"))
+
+    has_cpp = False
+    for root, dirs, files in os.walk(target):
+        dirs[:] = [d for d in dirs if d not in (".git", "build", "ci", "node_modules")]
+        if any(f.endswith((".cpp", ".cc", ".cxx", ".hpp")) for f in files):
+            has_cpp = True
+            break
+    values = {
+        "PROJECT_NAME": name,
+        "SRC_DIR": src_rel,
+        "BUILD_SYSTEM": "cmake",
+        "DEFAULT_CC": "clang",
+        "DEFAULT_CXX": "clang++",
+    }
+    patch_conf(ci_dir, values)
+    # cppci-copy-configs
+    # 把风格/静态分析配置放到项目根（仅在不存在时），便于 clang-format/clangd/clang-tidy 自动发现
+    for cfg in (".clang-format", ".clang-tidy"):
+        cfg_src = os.path.join(ci_dir, cfg)
+        cfg_dst = os.path.join(target, cfg)
+        if os.path.isfile(cfg_src) and not os.path.exists(cfg_dst):
+            shutil.copyfile(cfg_src, cfg_dst)
+            print("已复制 %s -> %s" % (cfg, target))
+    meta = {"version": VERSION, "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "project": name, "src_dir": src_rel, "has_cpp": has_cpp}
+    open(os.path.join(ci_dir, CI_MARKER), "w", encoding="utf-8").write(json.dumps(meta, indent=1) + "\n")
+
+    print("✅ 已安装标准 CI：%s" % ci_dir)
+    print("   项目：%s   源码目录（相对 ci/）：%s   C++：%s" % (name, src_rel, "yes" if has_cpp else "no"))
+    print()
+    print("下一步：")
+    print("  cppci run fast      # 秒级：format+build+test")
+    print("  cppci run full      # PR：+lint+sanitize")
+    print("  cppci run all       # 发布/nightly：+compilers+cross(+proof)")
+    print("  或：cd %s && ./scripts/run_ci.sh fast" % os.path.relpath(ci_dir, os.getcwd()))
+    print()
+    print("建议把构建产物加入 .gitignore：  ci/build*/  ci/reports/  ci/.cache/")
+    if args.run:
+        return cmd_run(argparse.Namespace(ci=ci_dir, tier="fast", env=[]))
+    return 0
+
+
+def _env_from_pairs(pairs):
+    env = {}
+    for p in pairs or []:
+        if "=" in p:
+            k, v = p.split("=", 1)
+            env[k] = v
+    return env
+
+
+def cmd_run(args):
+    ci = args.ci or find_ci()
+    if not ci:
+        die("找不到已安装的 CI。先在项目根运行：cppci init")
+    script = os.path.join(ci, "scripts", "run_ci.sh")
+    tier = args.tier or "fast"
+    env = _env_from_pairs(args.env)
+    env["PATH"] = _path()
+    print("cppci run %s（%s）" % (tier, ci))
+    rc = sh(["bash", script, tier], cwd=ci, env=env).returncode
+    summary = os.path.join(ci, "reports", "summary.md")
+    if os.path.isfile(summary):
+        print()
+        print(open(summary, encoding="utf-8").read().strip())
+    return rc
+
+
+def cmd_status(args):
+    ci = args.ci or find_ci()
+    if not ci:
+        die("找不到已安装的 CI。")
+    rep = os.path.join(ci, "reports")
+    if args.json:
+        p = os.path.join(rep, "result.json")
+        if not os.path.isfile(p):
+            die("还没有运行记录：先 cppci run fast")
+        print(open(p, encoding="utf-8").read())
+        return 0
+    p = os.path.join(rep, "summary.md")
+    print(open(p, encoding="utf-8").read() if os.path.isfile(p) else "还没有运行记录：先 cppci run fast")
+    return 0
+
+
+def cmd_self_check(args):
+    require_template()
+    tmp = tempfile.mkdtemp(prefix="cppci-selfcheck-")
+    ci = os.path.join(tmp, "ci")
+    # 复用 copy_template 的排除规则：不把 build/、reports/ 等绝对路径产物带进临时目录
+    copy_template(ci, include_sample=True, force=True)
+    print("cppci self-check：用内置 sample 跑 fast（%s）" % ci)
+    start = time.time()
+    rc = sh(["bash", os.path.join(ci, "scripts", "run_ci.sh"), "fast"], cwd=ci).returncode
+    dur = time.time() - start
+    ok = rc == 0
+    print()
+    print(("✅" if ok else "❌") + " self-check %s（%.1fs）" % ("PASS" if ok else "FAIL", dur))
+    if not ok:
+        print("   复现：bash %s/scripts/run_ci.sh fast" % ci)
+        if not args.keep:
+            print("   （临时目录已保留：%s）" % tmp)
+        return 1
+    if not args.keep:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return 0
+
+
+def cmd_proof(args):
+    ci = args.ci or find_ci()
+    if not ci:
+        die("找不到已安装的 CI。")
+    env = {"PROOF_ENABLED": "1"}
+    if args.mock:
+        env["PROOF_RESTORE"] = "1"
+    rc = sh(["bash", os.path.join(ci, "scripts", "run_ci.sh"), "proof"], cwd=ci, env=env).returncode
+    j = os.path.join(ci, "reports", "lean_proof.json")
+    if os.path.isfile(j) and args.show:
+        d = json.load(open(j, encoding="utf-8"))
+        print("\n证明结果：mode=%s status=%s targets=%s" % (d.get("mode"), d.get("status"), len(d.get("targets", []))))
+        for t in d.get("targets", []):
+            print("  - %s: accepted=%s source=%s attempts=%s" % (t.get("id"), t.get("accepted"), t.get("source"), t.get("attempts")))
+    return rc
+
+
+def cmd_lanes(args):
+    print("lane / 档位说明：")
+    for k, v in TIERS.items():
+        print("  %-10s %s" % (k, v))
+
+
+def cmd_guide(args):
+    print(__doc__.strip())
+    print()
+    print("工作流：")
+    print("  1) cppci doctor                 # 缺什么装什么")
+    print("  2) cd <项目> && cppci init      # 生成 <项目>/ci")
+    print("  3) cppci run fast               # 开发")
+    print("  4) cppci run full               # PR")
+    print("  5) cppci run all                # nightly/发布（需要 zig/lean 时）")
+    print()
+    print("配置：<项目>/ci/ci.conf（或用环境变量覆盖，如 PROOF_ENABLED=1 cppci run all）")
+    print("报告：<项目>/ci/reports/summary.md")
+    refs = os.path.join(SKILL_DIR, "references")
+    if os.path.isdir(refs):
+        print("文档：%s（overview.md、compiler-matrix.md、lean-deepseek.md）" % refs)
+    elif TEMPLATE:
+        print("文档：%s/README.md 与 %s/docs/" % (TEMPLATE, TEMPLATE))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="cppci", description="通用 C/C++ CI 工具链（cpp-ci skill 自带）")
+    ap.add_argument("--version", action="version", version="cppci " + VERSION)
+    sub = ap.add_subparsers(dest="cmd")
+
+    p = sub.add_parser("doctor", help="检查工具链")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("init", help="把标准 CI 安装到项目")
+    p.add_argument("target", nargs="?", default=".")
+    p.add_argument("--ci-dir", default="ci")
+    p.add_argument("--name", default=None)
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--run", action="store_true", help="安装后立刻跑 fast")
+    p.set_defaults(func=cmd_init)
+
+    p = sub.add_parser("run", help="运行门禁档位/单 lane")
+    p.add_argument("tier", nargs="?", default="fast")
+    p.add_argument("--ci", default=None, help="显式指定 ci 目录")
+    p.add_argument("env", nargs="*", help="KEY=VALUE 环境覆盖")
+    p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("status", help="查看最近 summary")
+    p.add_argument("--ci", default=None)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser("proof", help="形式化证明 lane")
+    p.add_argument("--ci", default=None)
+    p.add_argument("--mock", action="store_true", help="无 API key 时用离线 mock")
+    p.add_argument("--show", action="store_true", help="打印证明目标结果")
+    p.set_defaults(func=cmd_proof)
+
+    p = sub.add_parser("self-check", help="用内置 sample 自检")
+    p.add_argument("--keep", action="store_true")
+    p.set_defaults(func=cmd_self_check)
+
+    p = sub.add_parser("lanes", help="列出档位/lane")
+    p.set_defaults(func=cmd_lanes)
+
+    p = sub.add_parser("guide", help="快速指南")
+    p.set_defaults(func=cmd_guide)
+
+    args = ap.parse_args(argv)
+    if not args.cmd:
+        return cmd_guide(args)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

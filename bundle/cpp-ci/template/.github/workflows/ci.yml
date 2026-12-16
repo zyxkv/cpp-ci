@@ -1,0 +1,77 @@
+name: standard-ci
+
+# 通用 C/C++ 分层门禁（模板示例；路径按你自己的仓库调整）
+#   PR          -> fast（format/build/test，秒级）
+#   push main   -> full（+ lint/sanitize，STRICT=1）
+#   nightly/手动 -> all（+ coverage/compilers/cross/proof）
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  fast:
+    name: fast (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-24.04, macos-14 ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install deps (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang clang-tidy clang-format
+      - name: Install deps (macOS)
+        if: runner.os == 'macOS'
+        run: brew install cmake ninja llvm clang-format
+      - name: Run fast gate
+        run: cd ci && ./scripts/run_ci.sh fast
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports-fast-${{ matrix.os }}
+          path: ci/reports/
+          if-no-files-found: warn
+
+  full:
+    name: full (ubuntu)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang clang-tidy clang-format cppcheck gcc
+      - name: Run full gate (strict)
+        run: cd ci && STRICT=1 ./scripts/run_ci.sh full
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports-full
+          path: ci/reports/
+
+  all:
+    name: all (nightly / manual)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang clang-tidy clang-format cppcheck gcc
+      - name: Install zig
+        run: |
+          curl -fsSL https://ziglang.org/download/0.14.1/zig-linux-x86_64-0.14.1.tar.xz -o /tmp/zig.tar.xz
+          mkdir -p /opt/zig && tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1
+          echo "/opt/zig" >> "$GITHUB_PATH"
+      - name: Run all gate (coverage/compilers/cross; proof needs key)
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          cd ci
+          COVERAGE=1 PROOF_ENABLED=${PROOF_ENABLED:-0} ./scripts/run_ci.sh all
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports-all
+          path: ci/reports/

@@ -1,0 +1,8 @@
+# proofs/lean/lakefile.toml — ringbuf 形式化证明（Lean 4 core，无 Mathlib 依赖）
+# 只依赖 Lean 4 自带库：离线可用，首次需 elan 安装 toolchain（见 lean-toolchain）。
+name = "ringbuf_proofs"
+version = "0.1.0"
+defaultTargets = ["RingBuf"]
+
+[[lean_lib]]
+name = "RingBuf"

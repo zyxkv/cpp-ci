@@ -1,0 +1,4 @@
+# cpp-ci bundle patch: one host row that registers the cpp_ci tool.
+- insert:
+    - id: cpp-ci
+      name: 'cpp-ci'

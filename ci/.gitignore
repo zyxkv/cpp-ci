@@ -1,0 +1,4 @@
+build*/
+reports/
+.cache/
+ci.conf.local

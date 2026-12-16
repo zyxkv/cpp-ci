@@ -1,0 +1,3 @@
+#!/bin/sh
+# zig cc 的 CMake 兼容 wrapper：CMake 通过 CMAKE_C_COMPILER 调用本脚本
+exec zig cc "$@"
